@@ -30,8 +30,8 @@ import java.io.IOException;
 /** content://tv.kino.today.cards/card?time=&live=&title=&note=&poster= -> a 16:9 picture readable from the sofa. */
 public class CardProvider extends ContentProvider {
     /** Raise after a change of the drawing: launchers keep pictures by address. */
-    static final String LOOK = "2";
-    private static final int W = 640, H = 360, PAD = 30, POSTER = 240, BASE = H - 48; // BASE clears the launcher's progress bar
+    static final String LOOK = "3";
+    private static final int W = 640, H = 360, PAD = 44, POSTER = 240, BASE = H - 48; // PAD: a focused neighbour covers ~25; BASE clears the progress bar
     private static final float SCALE = 1.2f;
     private static final Paint SMOOTH = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
 
@@ -84,7 +84,7 @@ public class CardProvider extends ContentProvider {
             canvas.restoreToCount(layer);
         }
 
-        int width = (poster == null ? W - PAD : W - POSTER) - PAD;
+        int width = (poster == null ? W - PAD : W - POSTER + 6) - PAD;
         TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         p.setTextSize(30);
