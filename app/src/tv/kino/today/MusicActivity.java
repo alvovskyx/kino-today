@@ -46,7 +46,9 @@ public class MusicActivity extends Activity {
     private ScrollView scroll;
     private TextView now, status, toggle, back, forward, dark;
     private View firstStation, firstSet;
-    private String shown = "";
+    private final Map<ImageView, String> pictures = new HashMap<>();
+    private String shown = "", notice = "";
+    private boolean loading;
 
     static String day(long seconds) { return new SimpleDateFormat("d MMMM", new Locale("ru")).format(new Date(seconds * 1000)); }
 
@@ -75,18 +77,8 @@ public class MusicActivity extends Activity {
 
     private void build(Intent in) {
         String json = getSharedPreferences("feed", 0).getString("music", "");
-        if (json.isEmpty()) {
-            now.setText("Загружаю список…");
-            new Thread(() -> {
-                try { RefreshJob.refresh(this); } catch (Exception e) { Log.w(RefreshJob.TAG, "music list not loaded", e); }
-                handler.post(() -> {
-                    if (isDestroyed()) return;
-                    if (getSharedPreferences("feed", 0).contains("music")) build(in);
-                    else now.setText("Список не загрузился. Проверьте интернет и откройте ещё раз.");
-                });
-            }).start();
-            return;
-        }
+        if (json.isEmpty()) { load(); return; }
+        notice = "";
         if (!json.equals(shown)) {
             try { fill(new JSONObject(json)); shown = json; } catch (JSONException e) { Log.w(RefreshJob.TAG, "bad music list", e); return; }
         }
@@ -101,8 +93,26 @@ public class MusicActivity extends Activity {
         update();
     }
 
+    /** Fetches the first list. The tick shows it once saved, before the covers are in, and also after a screen saver. */
+    private void load() {
+        if (loading) return;
+        loading = true;
+        notice = "Загружаю список…";
+        update();
+        new Thread(() -> {
+            try { RefreshJob.refresh(this); } catch (Exception e) { Log.w(RefreshJob.TAG, "music list not loaded", e); }
+            runOnUiThread(() -> { // not the handler: onStop empties it
+                loading = false;
+                if (!getSharedPreferences("feed", 0).contains("music")) notice = "Список не загрузился. Проверьте интернет и нажмите OK";
+                covers.clear();
+                for (Map.Entry<ImageView, String> p : pictures.entrySet()) p.getKey().setImageBitmap(cover(p.getValue()));
+            });
+        }).start();
+    }
+
     private void fill(JSONObject music) throws JSONException {
         tiles.clear();
+        pictures.clear();
         firstStation = firstSet = null;
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -168,6 +178,7 @@ public class MusicActivity extends Activity {
             ImageView picture = new ImageView(this);
             picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
             picture.setImageBitmap(cover(cover));
+            pictures.put(picture, cover);
             LinearLayout.LayoutParams place = new LinearLayout.LayoutParams(dp(92), dp(92));
             place.setMargins(dp(12), dp(12), 0, dp(12));
             t.addView(picture, place);
@@ -263,7 +274,7 @@ public class MusicActivity extends Activity {
         boolean on = s != MusicService.IDLE, set = on && !MusicService.live && s != MusicService.FAILED;
         now.setText(on ? MusicService.title : "Музыка");
         String where = MusicService.duration() > 0 ? clock(MusicService.position()) + " из " + clock(MusicService.duration()) + " · " : "";
-        status.setText(!on ? "Выберите станцию или сет" : s == MusicService.LOADING ? "Подключаюсь…"
+        status.setText(!notice.isEmpty() ? notice : !on ? "Выберите станцию или сет" : s == MusicService.LOADING ? "Подключаюсь…"
                 : s == MusicService.FAILED ? "Не отвечает. Выберите другое или нажмите «Ещё раз»" : (s == MusicService.PAUSED ? "Пауза · " : "") + where + MusicService.note);
         toggle.setText(s == MusicService.PAUSED ? "Играть" : s == MusicService.FAILED ? "Ещё раз" : "Пауза");
         toggle.setVisibility(on ? View.VISIBLE : View.GONE);
@@ -275,7 +286,11 @@ public class MusicActivity extends Activity {
     }
 
     private final Runnable tick = new Runnable() {
-        @Override public void run() { update(); handler.postDelayed(this, 1000); }
+        @Override public void run() {
+            if (shown.isEmpty() && getSharedPreferences("feed", 0).contains("music")) build(getIntent());
+            update();
+            handler.postDelayed(this, 1000);
+        }
     };
 
     /** While music plays the picture goes black; the name moves about so that it does not burn in. */
@@ -300,6 +315,7 @@ public class MusicActivity extends Activity {
         if (wasDark && e.getAction() == KeyEvent.ACTION_UP) return true;
         light();
         if (wasDark) return true; // the first press only lights the screen
+        if (shown.isEmpty() && !loading && e.getAction() == KeyEvent.ACTION_DOWN && e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER) { build(getIntent()); return true; }
         if (e.getAction() == KeyEvent.ACTION_DOWN) switch (e.getKeyCode()) {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE: case KeyEvent.KEYCODE_MEDIA_PLAY: case KeyEvent.KEYCODE_MEDIA_PAUSE: MusicService.toggle(); return true;
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD: MusicService.skip(300); return true;
