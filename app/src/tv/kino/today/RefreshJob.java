@@ -8,20 +8,27 @@ import android.content.ComponentName;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.media.tv.TvContract.WatchNextPrograms;
 import android.net.Uri;
 import android.util.Log;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -54,25 +61,62 @@ public class RefreshJob extends JobService {
         long age = now - prefs.getLong("at", 0);
         if (age < 0 || age > FEED_AGE) {
             try {
-                String fresh = download();
+                String fresh = download(FEED).toString("UTF-8");
                 new JSONArray(fresh); // a broken file must not replace a good one
                 prefs.edit().putString("json", fresh).putLong("at", now).apply();
             } catch (Exception e) {
                 Log.w(TAG, "feed not loaded, using the saved one", e);
             }
         }
-        publish(c, new JSONArray(prefs.getString("json", "[]")), now);
+        JSONArray films = new JSONArray(prefs.getString("json", "[]"));
+        publish(c, films, now); // at once with the pictures at hand, again when new ones have arrived
+        if (loadPosters(c, films, now)) publish(c, films, now);
     }
 
-    private static String download() throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(FEED).openConnection();
+    private static boolean soon(JSONObject f, long now) throws Exception {
+        long start = f.getLong("start") * 1000, end = f.getLong("end") * 1000;
+        return now <= (start + end) / 2 && start <= now + AHEAD; // more than half gone: too late to join
+    }
+
+    private static String posterId(JSONObject f) {
+        String url = f.optString("poster");
+        return url.startsWith("https://") ? Integer.toHexString(url.hashCode()) : "";
+    }
+
+    /** Fetches the missing posters of the films on show and deletes those no longer in the list. */
+    private static boolean loadPosters(Context c, JSONArray films, long now) throws Exception {
+        Set<String> keep = new HashSet<>();
+        boolean added = false;
+        for (int i = 0; i < films.length(); i++) {
+            JSONObject f = films.getJSONObject(i);
+            String id = posterId(f);
+            if (id.isEmpty()) continue;
+            File file = CardProvider.posterFile(c, id);
+            keep.add(file.getName());
+            if (file.exists() || !soon(f, now)) continue;
+            try {
+                byte[] picture = download(f.getString("poster")).toByteArray();
+                if (BitmapFactory.decodeByteArray(picture, 0, picture.length) == null) continue;
+                File part = new File(c.getCacheDir(), file.getName());
+                try (FileOutputStream out = new FileOutputStream(part)) { out.write(picture); }
+                added |= part.renameTo(file); // never a half-written picture
+            } catch (IOException e) {
+                Log.w(TAG, "no poster for " + f.optString("title") + ": " + e);
+            }
+        }
+        for (File old : c.getFilesDir().listFiles()) if (old.getName().startsWith("poster_") && !keep.contains(old.getName())) old.delete();
+        return added;
+    }
+
+    private static ByteArrayOutputStream download(String address) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(address).openConnection();
         conn.setConnectTimeout(15_000);
         conn.setReadTimeout(15_000);
         try (InputStream in = conn.getInputStream()) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             byte[] buffer = new byte[8192];
             for (int n; (n = in.read(buffer)) > 0 && out.size() < 1_000_000; ) out.write(buffer, 0, n);
-            return out.toString("UTF-8");
+            return out;
         } finally {
             conn.disconnect();
         }
@@ -89,21 +133,26 @@ public class RefreshJob extends JobService {
         for (int i = 0; i < films.length(); i++) {
             JSONObject f = films.getJSONObject(i);
             long start = f.getLong("start") * 1000, end = f.getLong("end") * 1000;
-            if (now > (start + end) / 2 || start > now + AHEAD) continue; // more than half gone: too late to join
+            if (!soon(f, now)) continue;
             boolean live = start <= now, tomorrow = !live && !day.format(new Date(start)).equals(day.format(new Date(now)));
             String title = f.getString("title"), channel = f.getString("channel"), at = time.format(new Date(start));
             String year = f.optInt("year") > 0 ? String.valueOf(f.getInt("year")) : "";
+            String genre = f.optString("genre"), poster = posterId(f);
+            if (!genre.isEmpty()) genre = genre.substring(0, 1).toUpperCase(Locale.ROOT) + genre.substring(1);
             Uri card = new Uri.Builder().scheme("content").authority("tv.kino.today.cards").path("card")
-                    .appendQueryParameter("time", live ? "Сейчас" : at).appendQueryParameter("title", title)
-                    .appendQueryParameter("note", channel + (year.isEmpty() ? "" : " · " + year) + (tomorrow ? " · завтра" : live ? " · до " + time.format(new Date(end)) : ""))
+                    .appendQueryParameter("time", live ? "Сейчас, до " + time.format(new Date(end)) : tomorrow ? "Завтра, " + at : at)
+                    .appendQueryParameter("live", live ? "1" : "").appendQueryParameter("title", title)
+                    .appendQueryParameter("note", genre.isEmpty() || year.isEmpty() ? genre + year : genre + " · " + year)
+                    .appendQueryParameter("poster", CardProvider.posterFile(c, poster).exists() ? poster : "")
+                    .appendQueryParameter("look", CardProvider.LOOK)
                     .build();
             ContentValues v = new ContentValues();
             v.put(WatchNextPrograms.COLUMN_TYPE, WatchNextPrograms.TYPE_MOVIE);
             v.put(WatchNextPrograms.COLUMN_WATCH_NEXT_TYPE, WatchNextPrograms.WATCH_NEXT_TYPE_NEXT);
-            v.put(WatchNextPrograms.COLUMN_TITLE, at + "  " + title);
-            v.put(WatchNextPrograms.COLUMN_SHORT_DESCRIPTION, channel);
+            v.put(WatchNextPrograms.COLUMN_TITLE, channel); // the picture has the rest: launchers print this under it
+            v.put(WatchNextPrograms.COLUMN_SHORT_DESCRIPTION, at + "  " + title);
             v.put(WatchNextPrograms.COLUMN_POSTER_ART_URI, card.toString());
-            v.put(WatchNextPrograms.COLUMN_INTENT_URI, "intent:#Intent;action=android.intent.action.MAIN;component=" + TV_APP + "/.MainActivity;end");
+            v.put(WatchNextPrograms.COLUMN_INTENT_URI, new Intent(c, StartActivity.class).putExtra("channel", channel).toUri(Intent.URI_INTENT_SCHEME));
             v.put(WatchNextPrograms.COLUMN_LAST_PLAYBACK_POSITION_MILLIS, live ? now - start : 0);
             v.put(WatchNextPrograms.COLUMN_DURATION_MILLIS, end - start);
             // Launchers put the newest first: this makes the earliest film the newest.

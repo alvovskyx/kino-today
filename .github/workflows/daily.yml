@@ -16,7 +16,8 @@ jobs:
       - run: python3 kino_today.py --selftest
       - run: |
           curl -fsS --retry 3 -m 240 -o /tmp/epg.xml.gz https://iptvx.one/epg/epg_lite.xml.gz
-          mkdir /tmp/data && python3 kino_today.py /tmp/epg.xml.gz > /tmp/data/kino.json
+          curl -fsS --retry 2 -m 30 -o /tmp/old.json "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data/kino.json" || true
+          mkdir /tmp/data && python3 kino_today.py /tmp/epg.xml.gz "$(TZ=Europe/Moscow date +%Y%m%d)" /tmp/old.json > /tmp/data/kino.json
           ls -l /tmp/data
       - run: |
           cd /tmp/data && git init -q -b data && git add kino.json

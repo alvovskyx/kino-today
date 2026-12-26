@@ -16,6 +16,10 @@
             </intent-filter>
         </activity>
         <service android:name=".RefreshJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".ChannelOpener" android:label="Кино сегодня: включать канал" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/channel_opener" />
+        </service>
         <!-- Draws the card named by its address; holds no data, so any launcher may read it. -->
         <provider android:name=".CardProvider" android:authorities="tv.kino.today.cards" android:exported="true" />
     </application>

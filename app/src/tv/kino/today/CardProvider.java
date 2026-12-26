@@ -2,12 +2,18 @@ package tv.kino.today;
 
 import android.content.ContentProvider;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.net.Uri;
@@ -21,17 +27,26 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-/** content://tv.kino.today.cards/card?time=&title=&note= -> a 16:9 picture readable from the sofa. */
+/** content://tv.kino.today.cards/card?time=&live=&title=&note=&poster= -> a 16:9 picture readable from the sofa. */
 public class CardProvider extends ContentProvider {
-    private static final int W = 640, H = 360, PAD = 32;
+    /** Raise after a change of the drawing: launchers keep pictures by address. */
+    static final String LOOK = "2";
+    private static final int W = 640, H = 360, PAD = 30, POSTER = 240, BASE = H - 48; // BASE clears the launcher's progress bar
+    private static final float SCALE = 1.2f;
+    private static final Paint SMOOTH = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+
+    static File posterFile(Context c, String id) { return new File(c.getFilesDir(), "poster_" + id); }
 
     @Override public synchronized ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
+        String id = part(uri, "poster");
+        Bitmap poster = id.matches("[0-9a-f]{1,16}") ? BitmapFactory.decodeFile(posterFile(getContext(), id).getPath()) : null;
         File file = null;
         try {
             file = File.createTempFile("card", ".png", getContext().getCacheDir());
             try (FileOutputStream out = new FileOutputStream(file)) {
-                draw(part(uri, "time"), part(uri, "title"), part(uri, "note")).compress(Bitmap.CompressFormat.PNG, 100, out);
+                draw(part(uri, "time"), !part(uri, "live").isEmpty(), part(uri, "title"), part(uri, "note"), poster)
+                        .compress(Bitmap.CompressFormat.PNG, 100, out);
             }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
         } catch (IOException e) {
@@ -46,39 +61,71 @@ public class CardProvider extends ContentProvider {
         return s == null ? "" : s.length() > 200 ? s.substring(0, 200) : s;
     }
 
-    private static Bitmap draw(String time, String title, String note) {
-        Bitmap bitmap = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
+    private static Bitmap draw(String time, boolean live, String title, String note, Bitmap poster) {
+        Bitmap bitmap = Bitmap.createBitmap((int) (W * SCALE), (int) (H * SCALE), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
-        float hue = Math.floorMod(note.split(" · ")[0].hashCode() * 47, 360); // one colour per channel
-        Paint back = new Paint();
-        back.setShader(new LinearGradient(0, 0, W, H, Color.HSVToColor(new float[] {hue, .60f, .42f}),
-                Color.HSVToColor(new float[] {hue, .75f, .16f}), Shader.TileMode.CLAMP));
-        canvas.drawRect(0, 0, W, H, back);
-
-        TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setColor(0xFFFFD166);
-        p.setTextSize(76);
-        canvas.drawText(time, PAD, 92, p);
-
-        p.setColor(Color.WHITE);
-        StaticLayout text = null;
-        for (int size = 54; size >= 38; size -= 4) { // the largest size that fits in three lines
-            p.setTextSize(size);
-            text = StaticLayout.Builder.obtain(title, 0, title.length(), p, W - 2 * PAD).setMaxLines(3)
-                    .setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
-            if (text.getHeight() <= 160 && text.getEllipsisCount(text.getLineCount() - 1) == 0) break;
+        canvas.scale(SCALE, SCALE);
+        Paint fill = new Paint();
+        if (poster == null) {
+            fill.setShader(new LinearGradient(0, 0, W, H, 0xFF2A2F3A, 0xFF14161C, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, W, H, fill);
+        } else {
+            // The poster's own colours, blurred, are the background; the poster itself stands at the right.
+            Bitmap blur = crop(poster, 8, 5);
+            for (int w = 16; w <= 128; w *= 2) blur = Bitmap.createScaledBitmap(blur, w, w * 9 / 16, true);
+            canvas.drawBitmap(blur, null, new RectF(0, 0, W, H), SMOOTH);
+            canvas.drawColor(0xA6101218);
+            RectF place = new RectF(W - POSTER, 0, W, H);
+            int layer = canvas.saveLayer(place, null);
+            canvas.drawBitmap(crop(poster, (int) (POSTER * SCALE), (int) (H * SCALE)), null, place, SMOOTH);
+            fill.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
+            fill.setShader(new LinearGradient(place.left, 0, place.left + 56, 0, 0x00000000, 0xFF000000, Shader.TileMode.CLAMP));
+            canvas.drawRect(place, fill);
+            canvas.restoreToCount(layer);
         }
-        canvas.save();
-        canvas.translate(PAD, 112);
-        text.draw(canvas);
-        canvas.restore();
+
+        int width = (poster == null ? W - PAD : W - POSTER) - PAD;
+        TextPaint p = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        p.setTextSize(30);
+        p.setColor(live ? 0xFFFFC46B : 0xFFFFFFFF);
+        canvas.drawText(time, PAD, 56, p);
 
         p.setTypeface(Typeface.DEFAULT);
-        p.setColor(0xFFE6E6E6);
-        p.setTextSize(34);
-        canvas.drawText(TextUtils.ellipsize(note, p, W - 2 * PAD, TextUtils.TruncateAt.END).toString(), PAD, H - 62, p) /* above the launcher's progress bar */;
+        p.setTextSize(25);
+        p.setColor(0xB3FFFFFF);
+        canvas.drawText(TextUtils.ellipsize(note, p, width, TextUtils.TruncateAt.END).toString(), PAD, BASE, p);
+
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setColor(Color.WHITE);
+        StaticLayout text = null;
+        for (int size = 42; size >= 30; size -= 3) { // the largest size that fits
+            p.setTextSize(size);
+            text = StaticLayout.Builder.obtain(title, 0, title.length(), p, width).setMaxLines(size > 33 ? 3 : 5).setIncludePad(false)
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY).setLineSpacing(0, .96f)
+                    .setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
+            float widest = 0;
+            for (String word : title.split("\\s+")) widest = Math.max(widest, p.measureText(word)); // never break inside a word
+            if (widest <= width && text.getHeight() <= 188 && text.getEllipsisCount(text.getLineCount() - 1) == 0) break;
+        }
+        canvas.translate(PAD, BASE - (note.isEmpty() ? 0 : 38) - text.getHeight());
+        text.draw(canvas);
         return bitmap;
+    }
+
+    /** The middle of the picture in the given shape; of a tall one, more of its top, where the faces are. */
+    private static Bitmap crop(Bitmap b, int w, int h) {
+        float k = Math.min(b.getWidth() / (float) w, b.getHeight() / (float) h);
+        int cw = Math.max(1, (int) (w * k)), ch = Math.max(1, (int) (h * k)), x = (b.getWidth() - cw) / 2, y = (b.getHeight() - ch) / 3;
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Bitmap half = b;
+        Rect from = new Rect(x, y, x + cw, y + ch);
+        while (from.width() > 2 * w) { // plain filtering skips pixels when it shrinks more than twice
+            half = Bitmap.createScaledBitmap(half, Math.max(1, half.getWidth() / 2), Math.max(1, half.getHeight() / 2), true);
+            from = new Rect(from.left / 2, from.top / 2, Math.max(from.left / 2 + 1, from.right / 2), Math.max(from.top / 2 + 1, from.bottom / 2));
+        }
+        new Canvas(out).drawBitmap(half, from, new Rect(0, 0, w, h), SMOOTH);
+        return out;
     }
 
     @Override public boolean onCreate() { return true; }
