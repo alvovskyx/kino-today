@@ -114,7 +114,7 @@ public class MusicService extends Service {
         });
         p.setOnErrorListener((x, what, extra) -> { savePosition(); again("error " + what + "/" + extra); return true; });
         try {
-            p.setDataSource(this, Uri.parse(url), Collections.singletonMap("User-Agent", "Mozilla/5.0"));
+            p.setDataSource(this, Uri.parse(url), Collections.singletonMap("User-Agent", "MusicPlayer/1.0"));
             p.prepareAsync();
             handler.postDelayed(timeout, 30_000);
         } catch (Exception e) {
