@@ -27,7 +27,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 
-/** content://tv.kino.today.cards/card?time=&live=&title=&note=&poster= -> a 16:9 picture readable from the sofa. */
+/** content://tv.kino.today.cards/card?time=&live=&title=&note=&poster=&tint= -> a 16:9 picture readable from the sofa. */
 public class CardProvider extends ContentProvider {
     /** Raise after a change of the drawing: launchers keep pictures by address. */
     static final String LOOK = "3";
@@ -45,7 +45,7 @@ public class CardProvider extends ContentProvider {
         try {
             file = File.createTempFile("card", ".png", getContext().getCacheDir());
             try (FileOutputStream out = new FileOutputStream(file)) {
-                draw(part(uri, "time"), !part(uri, "live").isEmpty(), part(uri, "title"), part(uri, "note"), poster)
+                draw(part(uri, "time"), !part(uri, "live").isEmpty(), part(uri, "title"), part(uri, "note"), poster, !part(uri, "tint").isEmpty())
                         .compress(Bitmap.CompressFormat.PNG, 100, out);
             }
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
@@ -61,13 +61,13 @@ public class CardProvider extends ContentProvider {
         return s == null ? "" : s.length() > 200 ? s.substring(0, 200) : s;
     }
 
-    private static Bitmap draw(String time, boolean live, String title, String note, Bitmap poster) {
+    private static Bitmap draw(String time, boolean live, String title, String note, Bitmap poster, boolean tint) {
         Bitmap bitmap = Bitmap.createBitmap((int) (W * SCALE), (int) (H * SCALE), Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         canvas.scale(SCALE, SCALE);
         Paint fill = new Paint();
         if (poster == null) {
-            fill.setShader(new LinearGradient(0, 0, W, H, 0xFF2A2F3A, 0xFF14161C, Shader.TileMode.CLAMP));
+            fill.setShader(new LinearGradient(0, 0, W, H, tint ? 0xFF6A3FB5 : 0xFF2A2F3A, tint ? 0xFF1C1233 : 0xFF14161C, Shader.TileMode.CLAMP));
             canvas.drawRect(0, 0, W, H, fill);
         } else {
             // The poster's own colours, blurred, are the background; the poster itself stands at the right.

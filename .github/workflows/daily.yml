@@ -1,4 +1,4 @@
-name: Daily film list
+name: Daily film and music lists
 on:
   schedule:
     - cron: "17 1 * * *"   # 04:17 Moscow; the file holds two days, so a late or missed run is harmless
@@ -13,15 +13,17 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: python3 kino_today.py --selftest
+      - run: python3 kino_today.py --selftest && python3 music.py --selftest && pip install -q pillow
       - run: |
           curl -fsS --retry 3 -m 240 -o /tmp/epg.xml.gz https://iptvx.one/epg/epg_lite.xml.gz
           curl -fsS --retry 2 -m 30 -o /tmp/old.json "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data/kino.json" || true
           mkdir /tmp/data && python3 kino_today.py /tmp/epg.xml.gz "$(TZ=Europe/Moscow date +%Y%m%d)" /tmp/old.json > /tmp/data/kino.json
+          base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/data"
+          python3 music.py /tmp/data "$base" || curl -fsS -m 30 -o /tmp/data/music.json "$base/music.json" || true   # the films must go out anyway
           ls -l /tmp/data
       - run: |
-          cd /tmp/data && git init -q -b data && git add kino.json
-          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Film list"
+          cd /tmp/data && git init -q -b data && git add .
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Film and music lists"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" data
       - run: gh workflow enable daily.yml -R "$GITHUB_REPOSITORY"   # GitHub stops schedules of quiet repositories after 60 days
         env: { GH_TOKEN: "${{ github.token }}" }
