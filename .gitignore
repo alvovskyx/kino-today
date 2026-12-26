@@ -1,0 +1,4 @@
+out/
+*.apk
+key.p12
+today_*.json

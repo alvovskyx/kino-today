@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tv.kino.today">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application android:label="Кино сегодня" android:allowBackup="false">
+        <!-- Starts the updates; it has no screen of its own and opens the TV app. -->
+        <activity android:name=".StartActivity" android:exported="true" android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".RefreshJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <!-- Draws the card named by its address; holds no data, so any launcher may read it. -->
+        <provider android:name=".CardProvider" android:authorities="tv.kino.today.cards" android:exported="true" />
+    </application>
+</manifest>

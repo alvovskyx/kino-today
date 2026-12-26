@@ -1,0 +1,23 @@
+name: APK
+on:
+  push:
+    paths: ["app/**", "build.sh", ".github/workflows/apk.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: echo "$KEY_P12" | base64 -d > key.p12 && ./build.sh
+        env:
+          KEY_P12: ${{ secrets.KEY_P12 }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ github.run_number }}
+      - uses: actions/upload-artifact@v4
+        with: { name: kino-today, path: kino-today.apk }
