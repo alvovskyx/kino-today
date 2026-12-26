@@ -67,7 +67,7 @@ public class CardProvider extends ContentProvider {
             p.setTextSize(size);
             text = StaticLayout.Builder.obtain(title, 0, title.length(), p, W - 2 * PAD).setMaxLines(3)
                     .setEllipsize(TextUtils.TruncateAt.END).setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
-            if (text.getHeight() <= 180 && text.getEllipsisCount(text.getLineCount() - 1) == 0) break;
+            if (text.getHeight() <= 160 && text.getEllipsisCount(text.getLineCount() - 1) == 0) break;
         }
         canvas.save();
         canvas.translate(PAD, 112);
@@ -77,7 +77,7 @@ public class CardProvider extends ContentProvider {
         p.setTypeface(Typeface.DEFAULT);
         p.setColor(0xFFE6E6E6);
         p.setTextSize(34);
-        canvas.drawText(TextUtils.ellipsize(note, p, W - 2 * PAD, TextUtils.TruncateAt.END).toString(), PAD, H - 28, p);
+        canvas.drawText(TextUtils.ellipsize(note, p, W - 2 * PAD, TextUtils.TruncateAt.END).toString(), PAD, H - 62, p) /* above the launcher's progress bar */;
         return bitmap;
     }
 

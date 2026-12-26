@@ -29,7 +29,7 @@ import org.json.JSONObject;
 public class RefreshJob extends JobService {
     static final String TAG = "KinoToday", TV_APP = "tv.vitrina.tvclient";
     static final String FEED = "https://raw.githubusercontent.com/@REPO@/data/kino.json";
-    static final long MINUTE = 60_000, HOUR = 60 * MINUTE, AHEAD = 16 * HOUR, FEED_AGE = 6 * HOUR;
+    static final long MINUTE = 60_000, HOUR = 60 * MINUTE, AHEAD = 12 * HOUR, FEED_AGE = 6 * HOUR;
 
     static void schedule(Context c) {
         JobScheduler jobs = c.getSystemService(JobScheduler.class);
@@ -89,7 +89,7 @@ public class RefreshJob extends JobService {
         for (int i = 0; i < films.length(); i++) {
             JSONObject f = films.getJSONObject(i);
             long start = f.getLong("start") * 1000, end = f.getLong("end") * 1000;
-            if (end <= now + 5 * MINUTE || start > now + AHEAD) continue;
+            if (now > (start + end) / 2 || start > now + AHEAD) continue; // more than half gone: too late to join
             boolean live = start <= now, tomorrow = !live && !day.format(new Date(start)).equals(day.format(new Date(now)));
             String title = f.getString("title"), channel = f.getString("channel"), at = time.format(new Date(start));
             String year = f.optInt("year") > 0 ? String.valueOf(f.getInt("year")) : "";
